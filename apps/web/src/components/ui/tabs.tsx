@@ -1,52 +1,48 @@
 "use client";
 
-import * as React from "react";
-import * as TabsPrimitive from "@radix-ui/react-tabs";
+import { useState } from "react";
 
 import { cn } from "@/lib/utils";
 
-const Tabs = TabsPrimitive.Root;
+export interface TabItem {
+  value: string;
+  label: React.ReactNode;
+}
 
-const TabsList = React.forwardRef<
-  React.ElementRef<typeof TabsPrimitive.List>,
-  React.ComponentPropsWithoutRef<typeof TabsPrimitive.List>
->(({ className, ...props }, ref) => (
-  <TabsPrimitive.List
-    ref={ref}
-    className={cn(
-      "inline-flex h-8 items-center justify-center rounded-md bg-muted p-1 text-muted-foreground",
-      className,
-    )}
-    {...props}
-  />
-));
-TabsList.displayName = TabsPrimitive.List.displayName;
-
-const TabsTrigger = React.forwardRef<
-  React.ElementRef<typeof TabsPrimitive.Trigger>,
-  React.ComponentPropsWithoutRef<typeof TabsPrimitive.Trigger>
->(({ className, ...props }, ref) => (
-  <TabsPrimitive.Trigger
-    ref={ref}
-    className={cn(
-      "inline-flex items-center justify-center whitespace-nowrap rounded-sm px-2.5 py-0.5 text-xs font-medium transition-all focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm",
-      className,
-    )}
-    {...props}
-  />
-));
-TabsTrigger.displayName = TabsPrimitive.Trigger.displayName;
-
-const TabsContent = React.forwardRef<
-  React.ElementRef<typeof TabsPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof TabsPrimitive.Content>
->(({ className, ...props }, ref) => (
-  <TabsPrimitive.Content
-    ref={ref}
-    className={cn("mt-2 focus-visible:outline-none", className)}
-    {...props}
-  />
-));
-TabsContent.displayName = TabsPrimitive.Content.displayName;
-
-export { Tabs, TabsList, TabsTrigger, TabsContent };
+export function Tabs({
+  items,
+  defaultValue,
+  children,
+  className,
+}: {
+  items: TabItem[];
+  defaultValue?: string;
+  children: (active: string) => React.ReactNode;
+  className?: string;
+}) {
+  const [active, setActive] = useState(defaultValue ?? items[0]?.value ?? "");
+  return (
+    <div className={cn("flex min-h-0 flex-col", className)}>
+      <div role="tablist" className="inline-flex h-8 w-fit items-center gap-1 rounded-md bg-muted p-1">
+        {items.map((item) => (
+          <button
+            key={item.value}
+            role="tab"
+            type="button"
+            aria-selected={active === item.value}
+            onClick={() => setActive(item.value)}
+            className={cn(
+              "rounded-sm px-2.5 py-0.5 text-xs font-medium transition-colors",
+              active === item.value
+                ? "bg-background text-foreground shadow-sm"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      <div className="mt-2 min-h-0 flex-1">{children(active)}</div>
+    </div>
+  );
+}

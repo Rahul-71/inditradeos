@@ -1,113 +1,97 @@
 # IndiTradeOS
 
-Algorithmic trading platform for Indian markets (NSE / BSE / NFO / MCX).
+A Pine Script trading lab for Indian markets: chart NSE/BSE stocks, backtest Pine
+strategies, and forward-test them with paper trading.
 
 ```
-infra/                 Docker Compose infrastructure (PostgreSQL+TimescaleDB, Redis, Nginx)
-services/oms-go/       Order management, RMS, brokers, webhooks, kill switch, audit (Go)
-services/quant-py/     Backtesting engine and tearsheet API (Python / FastAPI)
-apps/web/              Next.js 15 trading terminal (TypeScript)
+apps/web/          The app - Next.js 15 full-stack (UI + API + SQLite)
+infra/             Docker Compose infrastructure (PostgreSQL+TimescaleDB, Redis, Nginx)
+services/oms-go/   Deprecated - original Go order-management service (kept for reference)
+services/quant-py/ Deprecated - original Python backtesting service (kept for reference)
 ```
 
-## Prerequisites
+## What the app does
 
-- Docker Desktop
-- Go 1.24+
-- Python 3.12+
-- Node.js 22+
+- **Market** - searchable NSE+BSE universe, candlestick chart (1m/5m/15m/1H/1D),
+  volume, OHLC stats.
+- **Strategies** - Pine Script editor (v5/v6 executed by the open-source
+  [PineTS](https://github.com/LuxAlgo/PineTS) runtime), validation with live
+  indicator overlays drawn on the chart, and TradingView webhook generation
+  (native token or HMAC mode) for forward testing with full Pine fidelity.
+- **Backtest** - run a saved Pine strategy over historical candles with exact
+  Indian statutory charges (₹20 flat brokerage, STT, exchange txn, SEBI fee,
+  18% GST, stamp duty - same model as the Go paper broker), and inspect the
+  tearsheet: net/gross P&L, charges, win rate, profit factor, expectancy,
+  Sharpe, Sortino, Calmar, max drawdown ₹/%, consecutive runs, equity and
+  drawdown curves, and the trade ledger.
+- **Forward (Paper)** - start a paper session; the strategy is re-evaluated on
+  fresh candles and its target position is mirrored into a Dummy ₹ wallet with
+  real charges. MIS positions are squared off at 15:15 IST.
 
-## 1. Infrastructure
+## Data sources
 
-```bash
-cd infra
-cp .env.example .env          # set strong POSTGRES_PASSWORD / REDIS_PASSWORD
-docker compose up -d
-docker compose logs -f postgres   # wait for "database system is ready"
-```
+| Source | Status | Used for |
+| --- | --- | --- |
+| BSE Bhavcopy (official daily CSV) | ✅ verified reachable | Full BSE universe + daily candles |
+| NIFTY index constituent CSV (niftyindices.com) | ✅ verified reachable | NSE universe (NIFTY 500) |
+| Yahoo Finance | ⚠️ free but rate-limited | Intraday candles when available |
+| Broker gateway (`BROKER_GATEWAY_URL`) | plug-in | Real-time ticks/history |
 
-The schema in `services/oms-go/migrations/001_init.sql` is applied automatically on
-first boot of the PostgreSQL volume.
+All feeds sit behind one interface (`apps/web/src/server/feeds/`), so an NSE MCP
+or broker adapter can be added without touching the app.
 
-## 2. oms-go (order management API, default :8080)
-
-```bash
-cd services/oms-go
-export OMS_DATABASE_URL='postgres://inditrade:<password>@127.0.0.1:5432/inditrade?sslmode=disable'
-export OMS_REDIS_ADDR='127.0.0.1:6379'
-export OMS_REDIS_PASSWORD='<password>'
-export OMS_VAULT_KEYS="1:$(openssl rand -base64 32)"
-export OMS_VAULT_ACTIVE_KEY_VERSION=1
-# Optional: OMS_API_TOKEN=<token>  OMS_WEB_ALLOWED_ORIGINS=http://localhost:3000
-go run ./cmd/oms
-```
-
-Without a published PostgreSQL port, run it inside the Compose network or add a
-port mapping for local development.
-
-## 3. quant-py (backtesting API, default :8000)
-
-```bash
-cd services/quant-py
-python3 -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
-export QUANT_PY_DATABASE_URL='postgres://inditrade:<password>@127.0.0.1:5432/inditrade?sslmode=disable'
-uvicorn app.main:app --host 0.0.0.0 --port 8000
-```
-
-## 4. apps/web (trading terminal, default :3000)
+## Getting started
 
 ```bash
 cd apps/web
 npm install
-npm run dev        # or: npm run build && npm run start
+npm run dev          # http://localhost:3000
 ```
 
-Backend URLs are rewrites configured in `next.config.ts`:
+Python is not required. Data lives in `apps/web/data/inditrade.db` (SQLite,
+created automatically on first run; the stock universe is seeded from BSE/NSE on
+first request).
 
-| Env | Default | Purpose |
-| --- | --- | --- |
-| `OMS_API_URL` | `http://127.0.0.1:8080` | oms-go API (`/api/oms/*`) |
-| `QUANT_API_URL` | `http://127.0.0.1:8000` | quant-py API (`/api/quant/*`) |
-| `NEXT_PUBLIC_OMS_WS_URL` | unset | Live market feed; unset → demo candles |
+### Configuration (environment)
 
-The terminal is fully usable in demo mode: if the backends are unreachable the UI
-falls back to deterministic demo data (clearly badged `DEMO DATA`).
+| Variable | Purpose |
+| --- | --- |
+| `INDITRADE_DB_PATH` | SQLite file location (default `apps/web/data/inditrade.db`) |
+| `INDITRADE_SESSION_SECRET` | HMAC secret for session cookies (dev fallback: generated once and stored in the DB) |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Enables "Continue with Google" sign-in |
+| `BROKER_GATEWAY_URL` / `BROKER_GATEWAY_TOKEN` | Optional broker feed plug-in |
+| `FORWARD_TICK_SECONDS` | Paper engine tick interval (default 15s) |
 
-## Views
+Sign in with email/password or Google. Paper trading always starts with a
+Dummy ₹ wallet; no real capital is involved.
 
-- `/terminal` – candlestick chart, order ticket, MTM header, positions / open orders /
-  tradebook / Dummy ₹ ledger dock.
-- `/brokers` – Kite Connect v3 and DhanHQ v2 connection cards, encrypted credential
-  form, morning token sync.
-- `/strategies` – webhook generator (native / HMAC), Pine-to-DSL converter, strategy
-  enable/pause list.
-- `/backtests` – run a backtest on quant-py and inspect the tearsheet (KPI cards,
-  equity & drawdown curves, sortable trade ledger).
-- `/risk` – kill switch and pre-trade RMS limits (daily loss ₹/%, open positions,
-  capital per trade, MIS auto square-off).
+## Auth
+
+- Email/password with scrypt hashing and an HMAC-signed, httpOnly session cookie.
+- Google OAuth2 (authorization code flow) when the Google client credentials are set.
+- Every strategy, backtest and paper session is scoped to its user.
 
 ## Tests
 
 ```bash
-# Go (needs OMS_TEST_DATABASE_URL and OMS_TEST_REDIS_ADDR)
-cd services/oms-go
-OMS_TEST_DATABASE_URL='postgres://...' OMS_TEST_REDIS_ADDR=127.0.0.1:6379 go test -race -p 1 ./...
-
-# Python
-cd services/quant-py && pytest
-
-# Web (typecheck, lint, build, browser checks)
 cd apps/web
-npm run typecheck && npm run lint && npm run build && npm run test:e2e
+npm run typecheck   # tsc --noEmit
+npm run lint        # eslint
+npm run build       # next build
+npm run test:e2e    # Playwright browser tests
 ```
 
-## Safety model
+## Design
 
-- All money/price math uses exact decimals (`shopspring/decimal`, Python `Decimal`,
-  PostgreSQL `NUMERIC`).
-- Broker credentials are AES-256-GCM encrypted with AAD binding; the master key comes
-  from the environment only.
-- Every live order passes pre-trade RMS inside one transaction before dispatch.
-- Egress to brokers is capped at 8 OPS per broker/exchange (SEBI limit is 10).
-- The kill switch cancels open orders and squares off MIS positions immediately.
-- A persistent PAPER / LIVE badge makes the trading mode unmistakable.
+The UI uses [Astryx](https://github.com/meta/astryx) (Meta's open-source design
+system) for accessible primitives, with Tailwind CSS tokens for the dense
+institutional dark theme. [Hallmark](https://github.com/Nutlope/hallmark) style
+principles guide the visual polish, and
+[21st.dev Magic MCP](https://github.com/21st-dev/magic-mcp) is wired for component
+discovery when available in the agent environment.
+
+## Deprecated services
+
+The Step 1-6 `oms-go` (Go OMS: broker adapters, RMS, kill switch, reconciliation,
+audit) and `quant-py` (FastAPI backtester) are kept for reference only; they are
+not started by the app. Their full history is in this repository.

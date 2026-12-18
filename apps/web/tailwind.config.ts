@@ -67,14 +67,14 @@ const config: Config = {
           from: { opacity: "0", transform: "translateY(4px)" },
           to: { opacity: "1", transform: "translateY(0)" },
         },
-        pulse_ring: {
-          "0%, 100%": { boxShadow: "0 0 0 0 rgba(239,68,68,0.5)" },
+        "pulse-ring": {
+          "0%, 100%": { boxShadow: "0 0 0 0 rgba(239,68,68,0.45)" },
           "50%": { boxShadow: "0 0 0 6px rgba(239,68,68,0)" },
         },
       },
       animation: {
         "fade-in": "fade-in 150ms ease-out",
-        "pulse-ring": "pulse_ring 2s ease-in-out infinite",
+        "pulse-ring": "pulse-ring 2s ease-in-out infinite",
       },
     },
   },

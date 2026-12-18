@@ -1,178 +1,117 @@
-// Thin fetch wrappers around the oms-go and quant-py APIs, proxied by Next
-// rewrites (/api/oms -> oms-go, /api/quant -> quant-py).
+// Typed client for our own API routes (same origin).
 
 import type {
-  Account,
-  BacktestResponse,
-  BrokerConnection,
+  BacktestResult,
+  CandleResponse,
+  ForwardDetail,
+  ForwardSession,
   Instrument,
-  KillSwitchState,
-  LedgerEntry,
-  Order,
-  PineParseResponse,
-  PlaceOrderInput,
-  PlaceOrderResult,
-  Position,
-  RMSSettings,
   Strategy,
-  Trade,
+  User,
+  ValidateResponse,
 } from "./types";
 
-const OMS = "/api/oms";
-const QUANT = "/api/quant";
-
-// The API token is optional in development; when set it is injected by the
-// deployment (server-side env) and never shipped to the browser. The Next
-// rewrite proxies same-origin requests, so no browser token is required.
-async function request<T>(url: string, init?: RequestInit): Promise<T> {
+async function req<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...(init?.headers ?? {}),
-    },
+    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
     cache: "no-store",
   });
   if (!res.ok) {
-    let detail = "";
+    let message = `${res.status} ${res.statusText}`;
     try {
-      const body = (await res.json()) as { error?: string; detail?: string };
-      detail = body.error ?? body.detail ?? "";
+      const body = (await res.json()) as { error?: string };
+      if (body.error) message = body.error;
     } catch {
-      // ignore non-JSON error bodies
+      // non-JSON error body
     }
-    throw new Error(detail || `${res.status} ${res.statusText}`);
+    throw new Error(message);
   }
   return (await res.json()) as T;
 }
 
-export const omsApi = {
-  accounts: (userId?: string) =>
-    request<{ accounts: Account[] }>(`${OMS}/v1/accounts${userId ? `?user_id=${encodeURIComponent(userId)}` : ""}`),
-
-  positions: (accountId: string) =>
-    request<{ positions: Position[] }>(`${OMS}/v1/positions?account_id=${encodeURIComponent(accountId)}`),
-
-  orders: (accountId: string, limit = 100) =>
-    request<{ orders: Order[] }>(
-      `${OMS}/v1/orders?account_id=${encodeURIComponent(accountId)}&limit=${limit}`,
-    ),
-
-  placeOrder: (input: PlaceOrderInput) =>
-    request<PlaceOrderResult>(`${OMS}/v1/orders`, {
+export const api = {
+  // auth
+  me: () => req<{ user: User | null; googleConfigured: boolean }>("/api/auth/me"),
+  login: (email: string, password: string) =>
+    req<{ user: User }>("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
+  register: (email: string, password: string, displayName?: string) =>
+    req<{ user: User }>("/api/auth/register", {
       method: "POST",
-      body: JSON.stringify(input),
+      body: JSON.stringify({ email, password, displayName }),
     }),
+  logout: () => req<{ ok: true }>("/api/auth/logout", { method: "POST" }),
 
-  trades: (accountId: string, limit = 100) =>
-    request<{ trades: Trade[] }>(
-      `${OMS}/v1/trades?account_id=${encodeURIComponent(accountId)}&limit=${limit}`,
-    ),
-
-  ledger: (accountId: string, limit = 100) =>
-    request<{ entries: LedgerEntry[] }>(
-      `${OMS}/v1/ledger?account_id=${encodeURIComponent(accountId)}&limit=${limit}`,
-    ),
-
+  // market
   instruments: (q: string, exchange?: string) =>
-    request<{ instruments: Instrument[] }>(
-      `${OMS}/v1/instruments/search?q=${encodeURIComponent(q)}${
-        exchange ? `&exchange=${encodeURIComponent(exchange)}` : ""
-      }`,
+    req<{ instruments: Instrument[] }>(
+      `/api/market/instruments?q=${encodeURIComponent(q)}${exchange ? `&exchange=${exchange}` : ""}`,
+    ),
+  candles: (instrumentId: number, timeframe: string, days = 60) =>
+    req<CandleResponse>(
+      `/api/market/candles?instrument_id=${instrumentId}&timeframe=${timeframe}&days=${days}`,
     ),
 
-  rms: (accountId: string) =>
-    request<RMSSettings>(`${OMS}/v1/rms?account_id=${encodeURIComponent(accountId)}`),
-
-  updateRMS: (patch: Partial<RMSSettings> & { account_id: string }) =>
-    request<RMSSettings>(`${OMS}/v1/rms`, { method: "PUT", body: JSON.stringify(patch) }),
-
-  killSwitchState: (userId: string) =>
-    request<KillSwitchState>(`${OMS}/v1/killswitch?user_id=${encodeURIComponent(userId)}`),
-
-  killSwitch: (payload: {
-    action: "activate" | "deactivate";
-    scope: "user" | "account";
-    user_id: string;
-    account_id?: string;
-    reason?: string;
-  }) =>
-    request<Record<string, unknown>>(`${OMS}/v1/killswitch`, {
+  // strategies
+  strategies: () => req<{ strategies: Strategy[] }>("/api/strategies"),
+  createStrategy: (name: string, pineSource: string) =>
+    req<{ strategy: Strategy }>("/api/strategies", {
       method: "POST",
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ name, pine_source: pineSource }),
     }),
-
-  strategies: (userId?: string, accountId?: string) => {
-    const params = new URLSearchParams();
-    if (userId) params.set("user_id", userId);
-    if (accountId) params.set("account_id", accountId);
-    const qs = params.toString();
-    return request<{ strategies: Strategy[] }>(`${OMS}/v1/strategies${qs ? `?${qs}` : ""}`);
-  },
-
-  setStrategyStatus: (id: string, status: Strategy["status"]) =>
-    request<{ id: string; status: string }>(`${OMS}/v1/strategies/${id}`, {
-      method: "PATCH",
-      body: JSON.stringify({ status }),
-    }),
-
-  brokerConnections: (userId?: string) =>
-    request<{ connections: BrokerConnection[] }>(
-      `${OMS}/v1/broker-connections${userId ? `?user_id=${encodeURIComponent(userId)}` : ""}`,
-    ),
-
-  createBrokerConnection: (payload: {
-    user_id: string;
-    broker: "ZERODHA" | "DHAN";
-    label?: string;
-    api_key: string;
-    api_secret: string;
-    access_token: string;
-    token_expires_at?: string;
-  }) =>
-    request<{ id: string; broker: string; label: string }>(`${OMS}/v1/broker-connections`, {
+  updateStrategy: (id: string, patch: { name?: string; pine_source?: string }) =>
+    req<{ strategy: Strategy }>(`/api/strategies/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
+  deleteStrategy: (id: string) =>
+    req<{ ok: true }>(`/api/strategies/${id}`, { method: "DELETE" }),
+  validatePine: (pineSource: string, instrumentId: number, timeframe: string) =>
+    req<ValidateResponse>("/api/strategies/validate", {
       method: "POST",
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ pine_source: pineSource, instrument_id: instrumentId, timeframe }),
     }),
 
-  syncBrokerConnection: (id: string) =>
-    request<{ id: string; status: string; token_expires_at: string | null }>(
-      `${OMS}/v1/broker-connections/${id}/sync`,
-      { method: "POST" },
-    ),
-};
-
-export const quantApi = {
-  parsePine: (pineScript: string) =>
-    request<PineParseResponse>(`${QUANT}/v1/strategies/parse-pine`, {
-      method: "POST",
-      body: JSON.stringify({ pine_script: pineScript }),
-    }),
-
-  templates: () => request<{ templates: string[] }>(`${QUANT}/v1/strategies/templates`),
-
-  template: (name: string) => request<Record<string, unknown>>(`${QUANT}/v1/strategies/templates/${name}`),
-
-  runBacktest: (payload: {
-    user_id: string;
-    name: string;
-    strategy_dsl: Record<string, unknown>;
+  // backtests
+  runBacktest: (input: {
+    strategy_id: string;
     instrument_id: number;
     timeframe: string;
     start_date: string;
     end_date: string;
     initial_capital: string;
-    idempotency_key?: string;
-  }) =>
-    request<BacktestResponse>(`${QUANT}/v1/backtests`, {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
+    product?: string;
+  }) => req<BacktestResult>("/api/backtests", { method: "POST", body: JSON.stringify(input) }),
+  backtestRuns: () =>
+    req<{ runs: (BacktestResult & { strategy_name: string; symbol: string; created_at: string })[] }>(
+      "/api/backtests",
+    ),
+  backtest: (id: string) => req<{ run: BacktestResult }>(`/api/backtests/${id}`),
 
-  getBacktest: (runId: string) => request<BacktestResponse>(`${QUANT}/v1/backtests/${runId}`),
+  // forward / paper
+  forwardSessions: () => req<{ sessions: ForwardSession[] }>("/api/forward"),
+  startForward: (input: {
+    strategy_id: string;
+    instrument_id: number;
+    timeframe: string;
+    capital: string;
+  }) => req<{ session_id: string; status: string }>("/api/forward", { method: "POST", body: JSON.stringify(input) }),
+  forwardDetail: (id: string) => req<{ session: ForwardDetail }>(`/api/forward/${id}`),
+  tickForward: (id: string) =>
+    req<{ tick: { processed: number; errors: number }; session: ForwardDetail }>(`/api/forward/${id}`, {
+      method: "POST",
+    }),
+  stopForward: (id: string) => req<{ ok: true }>(`/api/forward/${id}`, { method: "DELETE" }),
+
+  // webhook endpoints
+  webhookEndpoints: () =>
+    req<{ endpoints: { id: string; strategy_id: string; mode: string; created_at: string; strategy_name: string }[] }>(
+      "/api/webhooks/endpoints",
+    ),
+  createWebhookEndpoint: (strategyId: string, mode: "native" | "hmac") =>
+    req<{ endpoint: { id: string }; token: string; url_path: string }>("/api/webhooks/endpoints", {
+      method: "POST",
+      body: JSON.stringify({ strategy_id: strategyId, mode }),
+    }),
 };
 
 export function errorMessage(err: unknown): string {
-  if (err instanceof Error) return err.message;
-  return String(err);
+  return err instanceof Error ? err.message : String(err);
 }

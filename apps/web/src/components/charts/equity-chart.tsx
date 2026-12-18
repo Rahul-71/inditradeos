@@ -1,26 +1,11 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import {
-  ColorType,
-  createChart,
-  type IChartApi,
-  type ISeriesApi,
-  type UTCTimestamp,
-} from "lightweight-charts";
+import { ColorType, createChart, type UTCTimestamp } from "lightweight-charts";
 
-export interface EquityPointLike {
-  seq: number;
-  ts: string;
-  equity: string | number;
-  drawdown: string | number;
-}
+import type { EquityPoint } from "@/lib/types";
 
-function toSeconds(iso: string): number {
-  return Math.floor(new Date(iso).getTime() / 1000);
-}
-
-export function EquityChart({ points, height = 220 }: { points: EquityPointLike[]; height?: number }) {
+export function EquityChart({ points, height = 220 }: { points: EquityPoint[]; height?: number }) {
   const equityRef = useRef<HTMLDivElement | null>(null);
   const drawdownRef = useRef<HTMLDivElement | null>(null);
 
@@ -42,20 +27,18 @@ export function EquityChart({ points, height = 220 }: { points: EquityPointLike[
       timeScale: { borderColor: "rgba(148,163,184,0.15)", timeVisible: true, secondsVisible: false },
     };
 
-    const equityChart: IChartApi = createChart(equityRef.current, base);
-    const equitySeries: ISeriesApi<"Area"> = equityChart.addAreaSeries({
+    const equityChart = createChart(equityRef.current, base);
+    const equitySeries = equityChart.addAreaSeries({
       lineColor: "#22c55e",
       topColor: "rgba(34,197,94,0.35)",
       bottomColor: "rgba(34,197,94,0.02)",
       lineWidth: 1,
       priceLineVisible: false,
     });
-    equitySeries.setData(
-      points.map((p) => ({ time: toSeconds(p.ts) as UTCTimestamp, value: Number(p.equity) })),
-    );
+    equitySeries.setData(points.map((p) => ({ time: p.ts as UTCTimestamp, value: Number(p.equity) })));
 
-    const ddChart: IChartApi = createChart(drawdownRef.current, base);
-    const ddSeries: ISeriesApi<"Area"> = ddChart.addAreaSeries({
+    const ddChart = createChart(drawdownRef.current, base);
+    const ddSeries = ddChart.addAreaSeries({
       lineColor: "#ef4444",
       topColor: "rgba(239,68,68,0.02)",
       bottomColor: "rgba(239,68,68,0.35)",
@@ -64,10 +47,7 @@ export function EquityChart({ points, height = 220 }: { points: EquityPointLike[
       invertFilledArea: true,
     });
     ddSeries.setData(
-      points.map((p) => ({
-        time: toSeconds(p.ts) as UTCTimestamp,
-        value: -Math.abs(Number(p.drawdown)),
-      })),
+      points.map((p) => ({ time: p.ts as UTCTimestamp, value: -Math.abs(Number(p.drawdown)) })),
     );
 
     equityChart.timeScale().fitContent();

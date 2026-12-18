@@ -1,60 +1,51 @@
-import * as React from "react";
-
 import { cn } from "@/lib/utils";
 
-const Table = React.forwardRef<HTMLTableElement, React.HTMLAttributes<HTMLTableElement>>(
-  ({ className, ...props }, ref) => (
+export function Table({ className, children }: { className?: string; children: React.ReactNode }) {
+  return (
     <div className="relative w-full overflow-auto scrollbar-thin">
-      <table ref={ref} className={cn("w-full caption-bottom text-xs", className)} {...props} />
+      <table className={cn("w-full caption-bottom text-xs", className)}>{children}</table>
     </div>
-  ),
-);
-Table.displayName = "Table";
+  );
+}
 
-const TableHeader = React.forwardRef<HTMLTableSectionElement, React.HTMLAttributes<HTMLTableSectionElement>>(
-  ({ className, ...props }, ref) => (
-    <thead ref={ref} className={cn("[&_tr]:border-b sticky top-0 bg-card z-10", className)} {...props} />
-  ),
-);
-TableHeader.displayName = "TableHeader";
+export function THead({ children }: { children: React.ReactNode }) {
+  return (
+    <thead className="sticky top-0 z-10 bg-card [&_tr]:border-b">
+      {children}
+    </thead>
+  );
+}
 
-const TableBody = React.forwardRef<HTMLTableSectionElement, React.HTMLAttributes<HTMLTableSectionElement>>(
-  ({ className, ...props }, ref) => (
-    <tbody ref={ref} className={cn("[&_tr:last-child]:border-0", className)} {...props} />
-  ),
-);
-TableBody.displayName = "TableBody";
+export function TBody({ children }: { children: React.ReactNode }) {
+  return <tbody className="[&_tr:last-child]:border-0">{children}</tbody>;
+}
 
-const TableRow = React.forwardRef<HTMLTableRowElement, React.HTMLAttributes<HTMLTableRowElement>>(
-  ({ className, ...props }, ref) => (
-    <tr
-      ref={ref}
-      className={cn("border-b border-border/60 transition-colors hover:bg-muted/40", className)}
-      {...props}
-    />
-  ),
-);
-TableRow.displayName = "TableRow";
+export function TR({ children, className }: { children: React.ReactNode; className?: string }) {
+  return (
+    <tr className={cn("border-b border-border/60 transition-colors hover:bg-muted/40", className)}>
+      {children}
+    </tr>
+  );
+}
 
-const TableHead = React.forwardRef<HTMLTableCellElement, React.ThHTMLAttributes<HTMLTableCellElement>>(
-  ({ className, ...props }, ref) => (
-    <th
-      ref={ref}
-      className={cn(
-        "h-8 px-3 text-left align-middle font-medium text-muted-foreground whitespace-nowrap",
-        className,
-      )}
-      {...props}
-    />
-  ),
-);
-TableHead.displayName = "TableHead";
+export function TH({ children, className }: { children?: React.ReactNode; className?: string }) {
+  return (
+    <th className={cn("h-8 whitespace-nowrap px-3 text-left align-middle font-medium text-muted-foreground", className)}>
+      {children}
+    </th>
+  );
+}
 
-const TableCell = React.forwardRef<HTMLTableCellElement, React.TdHTMLAttributes<HTMLTableCellElement>>(
-  ({ className, ...props }, ref) => (
-    <td ref={ref} className={cn("px-3 py-1.5 align-middle tabular-nums", className)} {...props} />
-  ),
-);
-TableCell.displayName = "TableCell";
+export function TD({ children, className }: { children?: React.ReactNode; className?: string }) {
+  return <td className={cn("px-3 py-1.5 align-middle tabular-nums", className)}>{children}</td>;
+}
 
-export { Table, TableHeader, TableBody, TableRow, TableHead, TableCell };
+export function EmptyRow({ colSpan, text }: { colSpan: number; text: string }) {
+  return (
+    <tr>
+      <td colSpan={colSpan} className="py-6 text-center text-muted-foreground">
+        {text}
+      </td>
+    </tr>
+  );
+}

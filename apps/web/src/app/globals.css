@@ -2,29 +2,32 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Astryx theme (Meta design system) ships pre-built CSS. Neutral theme is
+   imported from the component layer; our tokens below override accents. */
+
 @layer base {
   :root {
     color-scheme: dark;
-    --background: 222 47% 4%;
+    --background: 224 30% 5%;
     --foreground: 210 40% 96%;
-    --card: 222 40% 6%;
+    --card: 224 26% 8%;
     --card-foreground: 210 40% 96%;
-    --popover: 222 40% 6%;
+    --popover: 224 26% 8%;
     --popover-foreground: 210 40% 96%;
-    --primary: 210 40% 96%;
-    --primary-foreground: 222 47% 6%;
-    --secondary: 217 33% 12%;
+    --primary: 152 60% 45%;
+    --primary-foreground: 224 30% 5%;
+    --secondary: 220 20% 13%;
     --secondary-foreground: 210 40% 96%;
-    --muted: 217 33% 12%;
-    --muted-foreground: 215 20% 55%;
-    --accent: 217 33% 14%;
+    --muted: 220 20% 13%;
+    --muted-foreground: 216 15% 55%;
+    --accent: 220 20% 16%;
     --accent-foreground: 210 40% 96%;
     --destructive: 0 72% 51%;
     --destructive-foreground: 210 40% 98%;
-    --border: 217 33% 14%;
-    --input: 217 33% 16%;
-    --ring: 215 20% 40%;
-    --radius: 0.5rem;
+    --border: 220 18% 16%;
+    --input: 220 18% 18%;
+    --ring: 152 60% 45%;
+    --radius: 0.625rem;
   }
 
   * {
@@ -37,7 +40,6 @@
   }
 
   body {
-    font-feature-settings: "cv11", "ss01";
     -webkit-font-smoothing: antialiased;
   }
 }
@@ -62,5 +64,12 @@
   }
   .scrollbar-thin::-webkit-scrollbar-track {
     background: transparent;
+  }
+  .grid-glow {
+    background-image: radial-gradient(
+      600px circle at 30% -10%,
+      rgba(34, 197, 94, 0.08),
+      transparent 45%
+    );
   }
 }
