@@ -1,0 +1,156 @@
+name: inditradeos
+
+# IndiTradeOS infrastructure plane:
+#   - PostgreSQL 16 + TimescaleDB (durable OMS, audit, time-series store)
+#   - Redis 7 (OPS token buckets, webhook idempotency locks, Pub/Sub fan-out)
+#   - Nginx (single ingress / reverse proxy)
+#
+# Application containers (apps/web, services/oms-go, services/quant-py) are
+# appended in Steps 2–6 and join the `edge` network (for ingress/egress) and/or
+# the internal `data` network. Only Nginx publishes a host port; PostgreSQL and
+# Redis are never exposed outside the Docker data network.
+#
+# Usage:
+#   cp .env.example .env    # then replace placeholder passwords
+#   docker compose up -d
+#   docker compose logs -f postgres
+#
+# Verify schema (after the stack is healthy):
+#   docker compose exec postgres psql -U inditrade -d inditrade -c '\dt'
+
+services:
+  postgres:
+    image: timescale/timescaledb:2.17.2-pg16
+    container_name: inditrade-postgres
+    restart: unless-stopped
+    shm_size: 256mb
+    stop_grace_period: 60s
+    environment:
+      POSTGRES_DB: "${POSTGRES_DB:-inditrade}"
+      POSTGRES_USER: "${POSTGRES_USER:-inditrade}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in infra/.env}"
+      TZ: Asia/Kolkata
+      PGTZ: Asia/Kolkata
+    command:
+      - postgres
+      - -c
+      - timezone=Asia/Kolkata
+      - -c
+      - log_timezone=Asia/Kolkata
+      - -c
+      - max_connections=200
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - effective_cache_size=768MB
+      - -c
+      - work_mem=16MB
+      - -c
+      - maintenance_work_mem=128MB
+      - -c
+      - wal_compression=on
+      - -c
+      - log_min_duration_statement=500
+      - -c
+      - "timescaledb.telemetry_level=off"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ../services/oms-go/migrations/001_init.sql:/docker-entrypoint-initdb.d/001_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    networks:
+      - data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    security_opt:
+      - no-new-privileges:true
+
+  redis:
+    image: redis:7.4.2-alpine
+    container_name: inditrade-redis
+    restart: unless-stopped
+    stop_grace_period: 30s
+    environment:
+      REDIS_PASSWORD: "${REDIS_PASSWORD:?REDIS_PASSWORD must be set in infra/.env}"
+      REDIS_MAXMEMORY: "${REDIS_MAXMEMORY:-512mb}"
+    # AOF everysec for durable idempotency locks / kill-switch mirror.
+    # noeviction: never silently drop locks or risk state under memory pressure.
+    command:
+      - sh
+      - -c
+      - >-
+        exec redis-server
+        --appendonly yes
+        --appendfsync everysec
+        --save 60 1
+        --requirepass "$$REDIS_PASSWORD"
+        --maxmemory "$$REDIS_MAXMEMORY"
+        --maxmemory-policy noeviction
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$${REDIS_PASSWORD}\" redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    security_opt:
+      - no-new-privileges:true
+
+  nginx:
+    image: nginx:1.27.4-alpine
+    container_name: inditrade-nginx
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-8080}:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    networks:
+      - edge
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/nginx-health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  # Ingress + outbound egress (broker APIs, Telegram, instrument feeds).
+  edge:
+    driver: bridge
+  # Internal data plane only: PostgreSQL and Redis are unreachable from outside.
+  data:
+    driver: bridge
+    internal: true
+
+volumes:
+  postgres_data:
+    name: inditradeos_postgres_data
+  redis_data:
+    name: inditradeos_redis_data
