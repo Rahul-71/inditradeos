@@ -1,0 +1,42 @@
+# Environment and secrets (never commit; example files are allowed)
+.env
+.env.*
+!.env.example
+!**/.env.example
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+.turbo/
+*.tsbuildinfo
+npm-debug.log*
+
+# Go
+services/oms-go/bin/
+services/oms-go/oms
+*.test
+*.out
+coverage/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+*.egg-info/
+
+# Local tooling / editors
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Playwright
+playwright-report/
+test-results/
+blob-report/
